@@ -64,3 +64,9 @@ LightSharp is not yet a full Visual Studio replacement. Full debugging with brea
 - Avoid polling the workspace.
 - Make language analysis incremental and cancellable where possible.
 - Keep visual styles and editor color settings in separate resource files.
+
+## Author & Contact
+
+- Author: Vladimir Koshevarov
+- GitHub: [@voffka81](https://github.com/voffka81)
+- Email: [Vova.koshevarov@gmail.com](mailto:Vova.koshevarov@gmail.com)
