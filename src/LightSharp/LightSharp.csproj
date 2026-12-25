@@ -25,4 +25,12 @@
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.1.0.12" />
     <PackageReference Include="Dock.Model.Avalonia" Version="12.1.0.12" />
   </ItemGroup>
+  <Target Name="BundlePreviewBuildHosts" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true' and '$(IncludeAllContentForSelfExtract)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('BuildHost-'))">
+        <ExcludeFromSingleFile>false</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>
