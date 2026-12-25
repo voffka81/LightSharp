@@ -1,6 +1,6 @@
 # Preview packages
 
-The Preview packages workflow produces self-contained, single-file, unsigned test archives for Windows x64, Linux x64 and macOS ARM64. These are CI artifacts, not public releases. Download the matching artifact from the workflow run and extract its contents, then extract the inner ZIP or tar.gz archive.
+The manually triggered Preview packages workflow (Actions → Preview packages → Run workflow) produces self-contained, single-file, unsigned test archives for Windows x64, Linux x64 and macOS ARM64. It does not run on pull requests. These are CI artifacts, not public releases. Download the matching artifact from the workflow run and extract its contents, then extract the inner ZIP or tar.gz archive.
 
 Verify the archive against the included SHA-256 file using Get-FileHash -Algorithm SHA256 on Windows, sha256sum on Linux or shasum -a 256 on macOS.
 
