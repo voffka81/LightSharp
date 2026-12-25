@@ -1,69 +1,104 @@
 # LightSharp
 
-![LightSharp app icon](src/LightSharp/Assets/LightSharp.png)
+<img src="src/LightSharp/Assets/LightSharp.png" alt="LightSharp application icon" width="96">
 
-**LightSharp** is a lightweight, native desktop C# and .NET code editor built with Avalonia. It aims to bring a Visual Studio-inspired workflow to a fast, focused IDE prototype without Electron, Node.js, or an extension host.
+**A lightweight, cross-platform C# and .NET desktop IDE.**
 
-> LightSharp is an early-stage project. The core editing workflow is in place, while several advanced IDE features are still on the roadmap.
+[![CI](https://github.com/voffka81/LightSharp/actions/workflows/ci.yml/badge.svg)](https://github.com/voffka81/LightSharp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
+[![Avalonia](https://img.shields.io/badge/UI-Avalonia-purple)](https://avaloniaui.net/)
+
+LightSharp brings a Visual Studio-inspired workflow to a focused desktop IDE built in C# with Avalonia and Roslyn, without Electron, Node.js or an extension host.
+
+**Project status:** early development. Core editing and project workflows are available; advanced IDE features are still evolving. Performance is a design goal, not a verified comparison with other IDEs.
+
+[Screenshots](#screenshots) · [Features](#features) · [Quick start](#quick-start) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+## Screenshots
+
+These screenshots show LightSharp on Windows with the TrailPlanner demo solution.
+
+### Editor overview
+
+![C# editor with Solution Explorer, Properties, and the docked Output panel](docs/screenshots/overview.png)
+
+### IntelliSense
+
+![Roslyn code completion suggesting LINQ methods in the C# editor](docs/screenshots/intellisense.png)
+
+### Build output and diagnostics
+
+![Build output reporting a C# type mismatch also underlined in the editor](docs/screenshots/build-diagnostics.png)
 
 ## Features
 
-- Open solution files (`.sln`, `.slnx`) or a workspace folder.
-- Browse projects and files in Solution Explorer, with the active editor file revealed automatically.
-- Create a .NET project or add a new file from the IDE.
-- Edit multiple files in tabs, with dirty-state indicators and save prompts before closing unsaved documents.
-- C# syntax highlighting, semantic coloring, inline diagnostics, and error underlines.
-- Roslyn-powered completion, method information, missing-`using` actions, and C# formatting.
-- Build, run, test, and stop .NET commands from the toolbar; inspect Problems, Output, and Tests panels.
-- Basic Git workflow: initialize a repository, view changes, stage all, and commit.
-- Dockable IDE panels and Visual Studio-style keyboard shortcuts.
+| Area | Capabilities |
+| --- | --- |
+| Workspace | Open .sln, .slnx and folders; browse projects and files; create projects and files |
+| Editor | Tabs, unsaved-change indicators, syntax highlighting, semantic coloring |
+| C# language services | Roslyn completion, method information, diagnostics, missing-using actions and formatting |
+| Build tools | Build, run, test and stop .NET commands; Problems, Output and Tests panels |
+| Git | Initialize repositories, inspect changes, stage all and commit |
+| Desktop UI | Dockable panels and Visual Studio-style shortcuts |
 
-## Technology
+## Quick start
 
-- C# on .NET 10
-- Avalonia 12 and AvaloniaEdit
-- Roslyn for C# language services
-- Dock.Avalonia for IDE panel layout
+### Preview packages
 
-## Requirements
+See [preview package instructions](docs/preview-packages.md) for manually generated CI artifacts. These are development previews, not stable releases. Check the [Actions page](https://github.com/voffka81/LightSharp/actions) for available artifacts.
 
-- .NET 10 SDK
-- Git for Git features
+| Platform | Target | Runtime validation |
+| --- | --- | --- |
+| Windows | x64 | Owner testing planned |
+| Linux | x64 | Manual verification pending |
+| macOS | ARM64 | Manual verification pending |
 
-## Run
+Install the .NET 10 SDK for project tooling and Git for Git integration. Linux requires a supported graphical desktop and native UI dependencies.
+
+### Build from source
 
 ```bash
-dotnet restore
+git clone https://github.com/voffka81/LightSharp.git
+cd LightSharp
+dotnet restore LightSharp.slnx
 dotnet run --project src/LightSharp/LightSharp.csproj
 ```
 
-## Build
+Build and test:
 
 ```bash
-dotnet build LightSharp.slnx
+dotnet build LightSharp.slnx --configuration Release --no-restore
+dotnet test LightSharp.slnx --configuration Release --no-build
 ```
 
-## Project structure
+## Architecture
 
-- `src/LightSharp/MainWindow.axaml` and `MainWindow.axaml.cs` — main IDE shell and interaction handlers.
-- `src/LightSharp/Services/WorkspaceService.cs` — workspace and solution tree loading.
-- `src/LightSharp/Services/CSharpCompletionService.cs` — Roslyn language services.
-- `src/LightSharp/Services/DotNetService.cs` — build, run, and test process management.
-- `src/LightSharp/Services/GitService.cs` — Git status and basic repository operations.
-- `src/LightSharp/Styles/` — shared UI styles, color palette, and editor highlighting configuration.
-- `src/LightSharp/Assets/` — LightSharp app icon in SVG, PNG, and Windows ICO formats.
+LightSharp uses .NET 10, Avalonia 12, AvaloniaEdit, Roslyn and Dock.Avalonia. The IDE shell coordinates workspace, editor, language, build and Git services.
 
-## Current limitations
+Design goals include asynchronous filesystem and process operations, incremental and cancellable language analysis, avoiding workspace polling, and keeping UI styles in separate resources.
 
-LightSharp is not yet a full Visual Studio replacement. Full debugging with breakpoints and variable inspection, solution-wide search and replace, richer Git diff/history workflows, persistent editor preferences, and broader Roslyn refactorings are planned.
+## Roadmap
 
-## Design principles
+- [Document safety](https://github.com/voffka81/LightSharp/issues/1)
+- [Code navigation](https://github.com/voffka81/LightSharp/issues/2) and [refactoring](https://github.com/voffka81/LightSharp/issues/3)
+- [Search and replace](https://github.com/voffka81/LightSharp/issues/4)
+- [Integrated debugger](https://github.com/voffka81/LightSharp/issues/5)
+- [Richer Git workflows](https://github.com/voffka81/LightSharp/issues/6)
+- [Editor settings](https://github.com/voffka81/LightSharp/issues/7) and [keymaps](https://github.com/voffka81/LightSharp/issues/9)
+- [Reproducible performance benchmarks](https://github.com/voffka81/LightSharp/issues/43)
 
-- Keep the app lightweight and responsive.
-- Run filesystem and process work asynchronously.
-- Avoid polling the workspace.
-- Make language analysis incremental and cancellable where possible.
-- Keep visual styles and editor color settings in separate resource files.
+See [open issues](https://github.com/voffka81/LightSharp/issues) for current status. LightSharp is not yet a full Visual Studio replacement.
+
+## Contributing
+
+Bug reports, feature discussions and focused pull requests are welcome. For bugs, include the OS, SDK version, reproduction steps and relevant logs. Discuss larger changes in an issue first.
+
+Read [AGENTS.md](AGENTS.md) for repository workflow and validation requirements. Run the build and tests before submitting a pull request; UI changes should include manual verification details.
+
+## License
+
+LightSharp is licensed under the [MIT License](LICENSE). Third-party components retain their own licenses; see [third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Author & Contact
 
