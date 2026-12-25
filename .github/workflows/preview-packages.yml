@@ -28,7 +28,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Publish
-        run: dotnet publish src/LightSharp/LightSharp.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o publish
+        run: dotnet publish src/LightSharp/LightSharp.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:PublishTrimmed=false -p:DebugType=embedded -p:DebugSymbols=false -o publish
       - name: Package and checksum
         shell: pwsh
         run: |
@@ -37,6 +37,10 @@ jobs:
           New-Item -ItemType Directory -Path packages | Out-Null
           $exe = if ($rid -eq 'win-x64') { 'LightSharp.exe' } else { 'LightSharp' }
           if (-not (Test-Path "publish/$exe")) { throw "Missing executable: $exe" }
+          $files = @(Get-ChildItem publish -Force)
+          if ($files.Count -ne 1 -or $files[0].Name -ne $exe) {
+            throw "Expected exactly one executable; found: $($files.Name -join ', ')"
+          }
           if ($rid -eq 'win-x64') {
             $archive = "LightSharp-$rid.zip"
             Compress-Archive -Path publish/* -DestinationPath "packages/$archive"
