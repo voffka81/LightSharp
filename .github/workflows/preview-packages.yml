@@ -1,0 +1,55 @@
+name: Preview packages
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/preview-packages.yml'
+      - 'src/**'
+      - 'LightSharp.slnx'
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-15
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish
+        run: dotnet publish src/LightSharp/LightSharp.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o publish
+      - name: Package and checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rid = '${{ matrix.rid }}'
+          New-Item -ItemType Directory -Path packages | Out-Null
+          $exe = if ($rid -eq 'win-x64') { 'LightSharp.exe' } else { 'LightSharp' }
+          if (-not (Test-Path "publish/$exe")) { throw "Missing executable: $exe" }
+          if ($rid -eq 'win-x64') {
+            $archive = "LightSharp-$rid.zip"
+            Compress-Archive -Path publish/* -DestinationPath "packages/$archive"
+          } else {
+            $archive = "LightSharp-$rid.tar.gz"
+            tar -czf "packages/$archive" -C publish .
+            if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
+          }
+          $hash = (Get-FileHash "packages/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $archive" | Set-Content "packages/$archive.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LightSharp-${{ matrix.rid }}
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 14
