@@ -28,15 +28,18 @@ function Get-Tree([int]$RootId) {
     @(Get-Process -Id @($ids) -ErrorAction SilentlyContinue)
 }
 function Measure-Editor($Name,$Exe,$Iteration) {
+    $processName = [IO.Path]::GetFileNameWithoutExtension($Exe)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process -FilePath $Exe -PassThru
     try {
-        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $window = $null
         do {
             Start-Sleep -Milliseconds 100
-            $p.Refresh()
-            if ($p.HasExited) { throw "$Name exited before showing a window" }
-        } until ($p.MainWindowHandle -ne 0 -or $watch.Elapsed.TotalSeconds -ge 60)
-        if ($p.MainWindowHandle -eq 0) { throw "$Name window timeout" }
+            $window = Get-Process -Name $processName -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 } |
+                Select-Object -First 1
+        } until ($null -ne $window -or $watch.Elapsed.TotalSeconds -ge 60)
+        if ($null -eq $window) { throw "$Name window timeout (launcher may have exited)" }
         $startup = $watch.Elapsed.TotalMilliseconds
         Write-Host "Open the same workspace in ${Name}: $Workspace"
         Read-Host 'Wait until language services are ready, then press Enter' | Out-Null
@@ -46,7 +49,9 @@ function Measure-Editor($Name,$Exe,$Iteration) {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $last = 0.0
         while ($clock.Elapsed.TotalSeconds -lt $SampleSeconds) {
-            $tree = @(Get-Tree $p.Id)
+            $roots = @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
+            $tree = @(foreach ($root in $roots) { Get-Tree $root.Id })
+            $tree = @($tree | Sort-Object Id -Unique)
             if (-not $tree.Count) { throw 'Editor process tree disappeared' }
             $now = $clock.Elapsed.TotalSeconds
             $delta = 0.0
@@ -79,26 +84,22 @@ function Measure-Editor($Name,$Exe,$Iteration) {
     } finally {
         Write-Host "Close $Name normally (save any work first)."
         Read-Host 'Press Enter after closing the editor' | Out-Null
+        $shutdown = [Diagnostics.Stopwatch]::StartNew()
+        while ((Get-Process Code,LightSharp -ErrorAction SilentlyContinue) -and $shutdown.Elapsed.TotalSeconds -lt 30) {
+            Start-Sleep -Milliseconds 500
+        }
         if (Get-Process Code,LightSharp -ErrorAction SilentlyContinue) { throw 'Editor still running; close all editor instances and retry.' }
     }
 }
 $rows = @()
-for ($i=1; $i -le $Runs; $i++) {
-    if ($i % 2 -eq 1) {
-        $rows += Measure-Editor LightSharp $LightSharpExe $i
-        $rows += Measure-Editor VSCode $VSCodeExe $i
-    } else {
-        $rows += Measure-Editor VSCode $VSCodeExe $i
-        $rows += Measure-Editor LightSharp $LightSharpExe $i
-    }
-    $rows | Export-Csv (Join-Path $OutputDirectory 'runs.csv') -NoTypeInformation
-}
 function Median($Values) {
     $v = @($Values | Sort-Object)
     $m = [int][Math]::Floor($v.Count / 2)
     if ($v.Count % 2) { return $v[$m] }
     return ($v[$m-1]+$v[$m])/2
 }
+function Save-Results {
+$rows | Export-Csv (Join-Path $OutputDirectory 'runs.csv') -NoTypeInformation
 $summary = foreach ($g in ($rows | Group-Object Editor)) {
     [pscustomobject]@{
         Editor=$g.Name; Runs=$g.Count
@@ -125,3 +126,12 @@ foreach ($s in $summary) { $report += "| $($s.Editor) | $($s.Runs) | $($s.Window
 $report += '', 'Window time is a first-window proxy, not language-service readiness. CPU is sampled process-tree CPU normalized by logical processor count.'
 $report | Set-Content (Join-Path $OutputDirectory 'summary.md') -Encoding UTF8
 $summary | Format-Table
+}
+for ($i=1; $i -le $Runs; $i++) {
+    $order = if ($i % 2 -eq 1) { @('LightSharp','VSCode') } else { @('VSCode','LightSharp') }
+    foreach ($editor in $order) {
+        $exe = if ($editor -eq 'LightSharp') { $LightSharpExe } else { $VSCodeExe }
+        $rows += Measure-Editor $editor $exe $i
+        Save-Results
+    }
+}
