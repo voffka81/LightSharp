@@ -11,9 +11,9 @@
 
 LightSharp brings a Visual Studio-inspired workflow to a focused desktop IDE built in C# with Avalonia and Roslyn, without Electron, Node.js or an extension host.
 
-**Project status:** early development. Core editing and project workflows are available; advanced IDE features are still evolving. Performance is a design goal, not a verified comparison with other IDEs.
+**Project status:** early development. Core editing and project workflows are available; advanced IDE features are still evolving. See the preliminary performance measurements below.
 
-[Screenshots](#screenshots) · [Features](#features) · [Quick start](#quick-start) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Screenshots](#screenshots) · [Features](#features) · [Performance](#performance) · [Quick start](#quick-start) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 ## Screenshots
 
@@ -41,6 +41,28 @@ These screenshots show LightSharp on Windows with the TrailPlanner demo solution
 | Build tools | Build, run, test and stop .NET commands; Problems, Output and Tests panels |
 | Git | Initialize repositories, inspect changes, stage all and commit |
 | Desktop UI | Dockable panels and Visual Studio-style shortcuts |
+
+## Performance
+
+**147.5 MiB private memory — 90.8% lower than VS Code in an initial Windows benchmark.**
+
+Private memory (median; bars normalized to VS Code):
+
+| Editor | Relative memory | Private memory |
+| --- | --- | ---: |
+| LightSharp | `██░░░░░░░░░░░░░░░░░░` | **147.5 MiB** |
+| VS Code | `████████████████████` | 1,603.4 MiB |
+
+| Metric | LightSharp | VS Code |
+| --- | ---: | ---: |
+| Private memory | **147.5 MiB** | 1,603.4 MiB |
+| Working set | **226.4 MiB** | 2,299.7 MiB |
+| Observed process count | **1** | 19 |
+| Time to first window | 3.84 s | **0.61 s** |
+
+*Preliminary results, 25 December 2026: medians of three completed runs per editor on Windows, using the LightSharp solution and the initial benchmark harness. Memory values are averages within each run, then medians across runs. First-window time does not measure language-service readiness. The planned five-run session ended early due to a VS Code launcher detection error. Hardware, exact editor/extension versions and equivalent language-service readiness were not independently verified. Process-tree sampling may miss detached processes; summed working sets may double-count shared pages. These results describe this test only, not general IDE performance.*
+
+[Raw measurements and methodology](docs/benchmarks/2026-12-25-windows.md) · [Run the benchmark](tools/benchmarks/README.md)
 
 ## Quick start
 
