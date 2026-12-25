@@ -13,7 +13,23 @@ LightSharp brings a Visual Studio-inspired workflow to a focused desktop IDE bui
 
 **Project status:** early development. Core editing and project workflows are available; advanced IDE features are still evolving. Performance is a design goal, not a verified comparison with other IDEs.
 
-[Features](#features) · [Quick start](#quick-start) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Screenshots](#screenshots) · [Features](#features) · [Quick start](#quick-start) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+## Screenshots
+
+These screenshots show LightSharp on Windows with the TrailPlanner demo solution.
+
+### Editor overview
+
+![C# editor with Solution Explorer, Properties, and the docked Output panel](docs/screenshots/overview.png)
+
+### IntelliSense
+
+![Roslyn code completion suggesting LINQ methods in the C# editor](docs/screenshots/intellisense.png)
+
+### Build output and diagnostics
+
+![Build output reporting a C# type mismatch also underlined in the editor](docs/screenshots/build-diagnostics.png)
 
 ## Features
 
