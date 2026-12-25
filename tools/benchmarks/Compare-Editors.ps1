@@ -38,7 +38,7 @@ function Measure-Editor($Name,$Exe,$Iteration) {
         } until ($p.MainWindowHandle -ne 0 -or $watch.Elapsed.TotalSeconds -ge 60)
         if ($p.MainWindowHandle -eq 0) { throw "$Name window timeout" }
         $startup = $watch.Elapsed.TotalMilliseconds
-        Write-Host "Open the same workspace in $Name: $Workspace"
+        Write-Host "Open the same workspace in ${Name}: $Workspace"
         Read-Host 'Wait until language services are ready, then press Enter' | Out-Null
         Start-Sleep -Seconds $WarmupSeconds
         $samples = @()
