@@ -25,3 +25,6 @@ MSBuildWorkspace requires its BuildHost directories and an installed compatible 
 
 ### Solution session (first increment of #57)
 The selected solution is loaded once via MSBuildWorkspace. Standalone project fallback remains. Disk and editor-overlay Solution objects are separate; open buffers are captured on the caller thread, and changed texts update the immutable overlay. Generation increments on load, overlay changes and explicit refresh invalidation. Linked paths with multiple matches are not resolved implicitly. This increment does not yet implement watcher-driven disk refresh, explicit linked/TFM selection, full stale-result gating or workspace performance measurements. Do not close #57 on this increment alone.
+
+### External refresh (second increment of #57)
+Filesystem watchers enqueue and deduplicate source changes; the next semantic request drains the batch. Existing source changes update disk and non-overlaid documents incrementally. Structural changes and watcher overflow trigger controlled reload. Generated bin/obj and .git events are ignored. Watchers are disposed with the session. No background polling or writes to user files. Open buffers still take precedence; automatic clean-buffer reload, UI notification, full stale-result gating, imported files outside watched roots and end-to-end watcher timing tests remain outstanding.
