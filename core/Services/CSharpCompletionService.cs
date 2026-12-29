@@ -506,21 +506,34 @@ public sealed class CSharpCompletionService : IDisposable
                 return CreateSnapshot(_diskSolution!, normalizedFilePath, contextProjectPath, contextProjectId, false, invalidation);
             var next = _overlaySolution!;
             var disk = _diskSolution!;
-            foreach (var project in disk.Projects)
-            foreach (var original in project.Documents)
+            var activeOverlays = new HashSet<DocumentId>();
+            if (buffers is not null)
             {
-                if (original.FilePath is not { } path) continue;
-                var hasBuffer = buffers is not null && buffers.ContainsKey(path);
-                if (!hasBuffer && !_overlaid.Contains(original.Id)) continue;
-                var current = next.GetDocument(original.Id)!;
-                var desired = hasBuffer ? SourceText.From(buffers![path])
-                    : await original.GetTextAsync(cancellationToken);
-                if (!(await current.GetTextAsync(cancellationToken)).ContentEquals(desired))
-                    next = next.WithDocumentText(original.Id, desired);
+                foreach (var (path, buffer) in buffers)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    foreach (var id in disk.GetDocumentIdsWithFilePath(path))
+                    {
+                        activeOverlays.Add(id);
+                        var current = next.GetDocument(id)!;
+                        var currentText = await current.GetTextAsync(cancellationToken);
+                        if (TextMatches(currentText, buffer))
+                            continue;
+                        next = next.WithDocumentText(id, SourceText.From(buffer));
+                    }
+                }
             }
-            _overlaid = next.Projects.SelectMany(project => project.Documents)
-                .Where(document => document.FilePath is { } path && buffers is not null && buffers.ContainsKey(path))
-                .Select(document => document.Id).ToHashSet();
+            foreach (var id in _overlaid)
+            {
+                if (activeOverlays.Contains(id)) continue;
+                var original = disk.GetDocument(id);
+                if (original is null) continue;
+                var desired = await original.GetTextAsync(cancellationToken);
+                var current = await next.GetDocument(id)!.GetTextAsync(cancellationToken);
+                if (!current.ContentEquals(desired))
+                    next = next.WithDocumentText(id, desired);
+            }
+            _overlaid = activeOverlays;
             if (!ReferenceEquals(next, _overlaySolution))
             {
                 _overlaySolution = next;
@@ -563,6 +576,14 @@ public sealed class CSharpCompletionService : IDisposable
     {
         if (Interlocked.Increment(ref _loadDiagnosticCount) <= 64)
             _loadDiagnostics.Enqueue(new(severity, message.Length > 2048 ? message[..2048] : message));
+    }
+
+    private static bool TextMatches(SourceText text, string buffer)
+    {
+        if (text.Length != buffer.Length) return false;
+        for (var i = 0; i < buffer.Length; i++)
+            if (text[i] != buffer[i]) return false;
+        return true;
     }
 
     private readonly Guid _sessionId = Guid.NewGuid();
