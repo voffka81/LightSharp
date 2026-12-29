@@ -32,11 +32,12 @@ public sealed class EditorWorkspaceController : IDisposable
     private bool _workspaceChanging;
     private int _analysisNotificationQueued;
 
-    public void BeginWorkspaceChange()
+    public async Task BeginWorkspaceChange()
     {
         _workspaceChanging = true;
         InvalidateAnalysis();
         _completionService.InvalidateSession();
+        await _completionService.ReleaseWorkspaceAsync();
     }
 
     public void EndWorkspaceChange()

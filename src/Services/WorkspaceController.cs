@@ -41,14 +41,17 @@ public sealed class WorkspaceController
     public string? WorkspacePath { get; private set; }
     public string? SolutionPath { get; private set; }
 
-    public event Action? WorkspaceChanging;
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    public event Func<Task>? WorkspaceChanging;
     public event Action? WorkspaceChanged;
 
     public async Task LoadAsync(string path, string? selectedSolutionPath = null)
     {
-        WorkspaceChanging?.Invoke();
+        await _loadGate.WaitAsync();
         try
         {
+        if (WorkspaceChanging is { } changing)
+            foreach (Func<Task> handler in changing.GetInvocationList()) await handler();
         SolutionPath = null;
         WorkspacePath = path;
         _toolbar.SetWorkspaceName(selectedSolutionPath is null ? Path.GetFileName(path) : Path.GetFileName(selectedSolutionPath));
@@ -88,7 +91,11 @@ public sealed class WorkspaceController
         _output.StatusMessage = "Ready";
         await _git.SetWorkspaceAsync(WorkspacePath);
         }
-        finally { WorkspaceChanged?.Invoke(); }
+        finally
+        {
+            try { WorkspaceChanged?.Invoke(); }
+            finally { _loadGate.Release(); }
+        }
     }
 
     private void AddProjects(FileNode node)
