@@ -134,14 +134,14 @@ public sealed class EditorRecoveryController : IDisposable
                     else if (choice == RecoveryConflictChoice.RestoreDraft)
                     {
                         var recoveryDocument = _editor.Documents.FirstOrDefault(item =>
-                            string.Equals(item.FullPath, snapshot.Path, StringComparison.OrdinalIgnoreCase));
+                            SamePath(item.FullPath, snapshot.Path));
                         if (recoveryDocument is null)
                         {
                             await _editor.OpenDocumentAsync(new FileNode
                             {
                                 Name = Path.GetFileName(snapshot.Path), FullPath = snapshot.Path, IsDirectory = false
                             });
-                            recoveryDocument = _editor.ActiveDocument;
+                            recoveryDocument = _editor.Documents.FirstOrDefault(item => SamePath(item.FullPath, snapshot.Path));
                         }
                         if (recoveryDocument is not null && !recoveryDocument.IsDirty)
                         {
@@ -160,7 +160,7 @@ public sealed class EditorRecoveryController : IDisposable
                 }
 
                 var document = _editor.Documents.FirstOrDefault(item =>
-                    string.Equals(item.FullPath, snapshot.Path, StringComparison.OrdinalIgnoreCase));
+                    SamePath(item.FullPath, snapshot.Path));
                 if (document is null)
                 {
                     await _editor.OpenDocumentAsync(new FileNode
@@ -169,10 +169,10 @@ public sealed class EditorRecoveryController : IDisposable
                         FullPath = snapshot.Path,
                         IsDirectory = false
                     });
-                    document = _editor.ActiveDocument;
+                    document = _editor.Documents.FirstOrDefault(item => SamePath(item.FullPath, snapshot.Path));
                 }
                 if (document is not null && !document.IsDirty &&
-                    string.Equals(document.FullPath, snapshot.Path, StringComparison.OrdinalIgnoreCase))
+                    SamePath(document.FullPath, snapshot.Path))
                 {
                     document.Text = snapshot.DraftText;
                     if (ReferenceEquals(document, _editor.ActiveDocument))
@@ -186,6 +186,10 @@ public sealed class EditorRecoveryController : IDisposable
             }
         }
     }
+
+    private static bool SamePath(string left, string right) =>
+        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private void SaveRecoverySnapshot()
     {
