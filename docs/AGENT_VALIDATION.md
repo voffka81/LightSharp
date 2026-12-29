@@ -17,7 +17,7 @@ dotnet restore LightSharp.slnx
 dotnet build LightSharp.slnx --configuration Release --no-restore
 dotnet test LightSharp.slnx --configuration Release --no-build
 ```
-- CI runs these on Windows, Ubuntu and macOS. Record each platform result from the PR checks.
+- Automatic CI runs these on Windows only. Record the Windows PR check result; Linux and macOS are NOT TESTED unless explicitly requested by the owner.
 - For Roslyn work include multi-file navigation, stale/cancelled requests and dirty-buffer preservation cases where applicable.
 - For file save/recovery work include changed/deleted files, conflicting external edits, cancelled dialogs and restart flows.
 - For keyboard/UI work include keymap overrides and a manual Avalonia check; build success does not imply functioning UI.

@@ -1,6 +1,6 @@
 # LightSharp
 
-<img src="src/LightSharp/Assets/LightSharp.png" alt="LightSharp application icon" width="96">
+<img src="src/Assets/LightSharp.png" alt="LightSharp application icon" width="96">
 
 **A lightweight, cross-platform C# and .NET desktop IDE.**
 
@@ -66,6 +66,8 @@ Private memory (median; bars normalized to VS Code):
 
 ## Quick start
 
+Automatic CI currently runs on Windows only. Linux and macOS are not currently validated by CI.
+
 ### Preview packages
 
 See [preview package instructions](docs/preview-packages.md) for manually generated CI artifacts. These are development previews, not stable releases. Check the [Actions page](https://github.com/voffka81/LightSharp/actions) for available artifacts.
@@ -84,7 +86,7 @@ Install the .NET 10 SDK for project tooling and Git for Git integration. Linux r
 git clone https://github.com/voffka81/LightSharp.git
 cd LightSharp
 dotnet restore LightSharp.slnx
-dotnet run --project src/LightSharp/LightSharp.csproj
+dotnet run --project src/LightSharp.csproj
 ```
 
 Build and test:
