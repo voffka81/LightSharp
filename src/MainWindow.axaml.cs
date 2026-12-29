@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
         _editorWorkspaceController = new EditorWorkspaceController(
             EditorSurface, _workspaceController.Projects, OutputPanel, _messageBus, this,
             SolutionExplorerPanel.SelectAndReveal);
+        _editorWorkspaceController.SelectedSolutionPath = () => _workspaceController.SolutionPath;
         _searchController = new SearchReplaceController(
             this, _editorWorkspaceController, EditorSurface, _workspaceController.Roots,
             _workspaceController.Projects, () => _workspaceController.SolutionPath,
