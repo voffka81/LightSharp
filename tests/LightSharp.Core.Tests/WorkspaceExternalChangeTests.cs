@@ -72,4 +72,67 @@ public sealed class WorkspaceExternalChangeTests
         }
         finally { Directory.Delete(root, recursive: true); }
     }
+
+    [Fact]
+    public async Task ProjectMembershipChangesWithoutRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "LightSharpMembership-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = Path.Combine(root, "Sample.csproj");
+            var file = Path.Combine(root, "Sample.cs");
+            const string prefix = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>";
+            await File.WriteAllTextAsync(project, prefix + "</Project>");
+            await File.WriteAllTextAsync(file, "class Sample {}");
+            using var service = new CSharpCompletionService();
+            var initial = await service.CaptureDocumentAsync(project, file, false, CancellationToken.None);
+            Assert.Equal(WorkspaceDocumentStatus.Available, initial.Status);
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.AnalysisInvalidated += () => changed.TrySetResult();
+            await File.WriteAllTextAsync(project, prefix + "<ItemGroup><Compile Remove=\"Sample.cs\" /></ItemGroup></Project>");
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (true)
+            {
+                var snapshot = await service.CaptureDocumentAsync(project, file, false, timeout.Token);
+                if (snapshot.Status == WorkspaceDocumentStatus.Missing)
+                {
+                    Assert.True(snapshot.Identity.Generation > initial.Identity.Generation);
+                    break;
+                }
+                await Task.Delay(100, timeout.Token);
+            }
+            Assert.True(File.Exists(file));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task MultiTargetProjectExposesDistinctEvaluatedContexts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "LightSharpTargets-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = Path.Combine(root, "Sample.csproj");
+            var file = Path.Combine(root, "Sample.cs");
+            await File.WriteAllTextAsync(project,
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks></PropertyGroup></Project>");
+            await File.WriteAllTextAsync(file, "class Sample {}");
+            using var service = new CSharpCompletionService();
+            var snapshot = await service.CaptureDocumentAsync(project, file, false, CancellationToken.None);
+            Assert.Equal(WorkspaceDocumentStatus.Ambiguous, snapshot.Status);
+            Assert.Equal(2, snapshot.Contexts.Count);
+            Assert.Equal(2, snapshot.Contexts.Select(c => c.ProjectId).Distinct().Count());
+            foreach (var context in snapshot.Contexts)
+            {
+                var selected = await service.CaptureDocumentAsync(project, file, false,
+                    CancellationToken.None, contextProjectId: context.ProjectId);
+                Assert.Equal(WorkspaceDocumentStatus.Available, selected.Status);
+                Assert.Equal(context.ProjectId, selected.Document!.Project.Id.Id);
+            }
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
 }
