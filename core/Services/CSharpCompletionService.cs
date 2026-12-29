@@ -19,8 +19,15 @@ public sealed class CSharpCompletionService : IDisposable
     private readonly SemaphoreSlim _workspaceLock = new(1, 1);
     private MSBuildWorkspace? _workspace;
     private string? _projectPath;
-    private IReadOnlyDictionary<string, Document> _documents =
-        new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+    private Solution? _diskSolution;
+    private Solution? _overlaySolution;
+    private volatile bool _disposed;
+    private HashSet<DocumentId> _overlaid = [];
+    private long _generation;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    public Func<IReadOnlyDictionary<string, string>>? CaptureBuffers { get; set; }
+    public long Generation => Interlocked.Read(ref _generation);
 
     public async Task<IReadOnlyList<CSharpCompletionCandidate>> GetSuggestionsAsync(
         string projectPath,
@@ -317,58 +324,94 @@ public sealed class CSharpCompletionService : IDisposable
 
     public void Dispose()
     {
-        _workspace?.Dispose();
-        _workspaceLock.Dispose();
+        _disposed = true;
+        // A load may still own the gate. Release resources only after it finishes.
+        if (_workspaceLock.Wait(0))
+        {
+            try { _workspace?.Dispose(); _workspace = null; }
+            finally { _workspaceLock.Release(); }
+        }
+    }
+
+    public async Task RefreshAsync(CancellationToken cancellationToken = default)
+    {
+        await _workspaceLock.WaitAsync(cancellationToken);
+        try { _projectPath = null; Interlocked.Increment(ref _generation); }
+        finally { _workspaceLock.Release(); }
     }
 
     private async Task<Document?> GetDocumentAsync(
-        string projectPath,
-        string filePath,
-        CancellationToken cancellationToken)
+        string projectPath, string filePath, CancellationToken cancellationToken)
     {
         var normalizedProjectPath = Path.GetFullPath(projectPath);
         var normalizedFilePath = Path.GetFullPath(filePath);
-
+        var buffers = CaptureBuffers?.Invoke();
         await _workspaceLock.WaitAsync(cancellationToken);
         try
         {
-            if (!string.Equals(_projectPath, normalizedProjectPath, StringComparison.OrdinalIgnoreCase))
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!PathComparer.Equals(_projectPath, normalizedProjectPath))
             {
                 _workspace?.Dispose();
                 _workspace = null;
-                _documents = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
-                _projectPath = normalizedProjectPath;
-
+                _diskSolution = _overlaySolution = null;
+                _projectPath = null;
                 RegisterMsBuild();
                 _workspace = MSBuildWorkspace.Create();
                 _workspace.RegisterWorkspaceFailedHandler(diagnostic =>
                     System.Diagnostics.Trace.WriteLine(diagnostic.Diagnostic.Message));
                 try
                 {
-                    // Keep the expensive one-time workspace load alive while the user continues typing.
-                    // Canceling this MSBuild host connection for every new prefix can leave the host pipe broken.
-                    var project = await _workspace.OpenProjectAsync(
-                        normalizedProjectPath,
-                        cancellationToken: CancellationToken.None);
-                    _documents = project.Documents
-                        .Where(document => !string.IsNullOrWhiteSpace(document.FilePath))
-                        .GroupBy(document => Path.GetFullPath(document.FilePath!), StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+                    var extension = Path.GetExtension(normalizedProjectPath);
+                    _diskSolution = extension.Equals(".sln", StringComparison.OrdinalIgnoreCase) ||
+                        extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase)
+                        ? await _workspace.OpenSolutionAsync(normalizedProjectPath, cancellationToken: CancellationToken.None)
+                        : (await _workspace.OpenProjectAsync(normalizedProjectPath, cancellationToken: CancellationToken.None)).Solution;
+                    _overlaySolution = _diskSolution;
+                    _overlaid.Clear();
+                    _projectPath = normalizedProjectPath;
+                    Interlocked.Increment(ref _generation);
                 }
                 catch
                 {
                     _workspace.Dispose();
                     _workspace = null;
-                    _projectPath = null;
-                    _documents = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
                     throw;
                 }
             }
-
-            return _documents.GetValueOrDefault(normalizedFilePath);
+            cancellationToken.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var next = _overlaySolution!;
+            var disk = _diskSolution!;
+            foreach (var project in disk.Projects)
+            foreach (var original in project.Documents)
+            {
+                if (original.FilePath is not { } path) continue;
+                var hasBuffer = buffers is not null && buffers.ContainsKey(path);
+                if (!hasBuffer && !_overlaid.Contains(original.Id)) continue;
+                var current = next.GetDocument(original.Id)!;
+                var desired = hasBuffer ? SourceText.From(buffers![path])
+                    : await original.GetTextAsync(cancellationToken);
+                if (!(await current.GetTextAsync(cancellationToken)).ContentEquals(desired))
+                    next = next.WithDocumentText(original.Id, desired);
+            }
+            _overlaid = next.Projects.SelectMany(project => project.Documents)
+                .Where(document => document.FilePath is { } path && buffers is not null && buffers.ContainsKey(path))
+                .Select(document => document.Id).ToHashSet();
+            if (!ReferenceEquals(next, _overlaySolution))
+            {
+                _overlaySolution = next;
+                Interlocked.Increment(ref _generation);
+            }
+            var matches = next.Projects.SelectMany(project => project.Documents)
+                .Where(document => document.FilePath is { } path && PathComparer.Equals(Path.GetFullPath(path), normalizedFilePath))
+                .ToArray();
+            // Linked documents require explicit project context; do not silently choose one.
+            return matches.Length == 1 ? matches[0] : null;
         }
         finally
         {
+            if (_disposed) { _workspace?.Dispose(); _workspace = null; }
             _workspaceLock.Release();
         }
     }
