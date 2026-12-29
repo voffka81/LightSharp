@@ -54,6 +54,12 @@ public sealed class SolutionWorkspaceTests
                 false, CancellationToken.None);
             Assert.Equal(WorkspaceDocumentStatus.Missing, missing.Status);
             Assert.Null(missing.Document);
+            buffers.Remove(target);
+            var reverted = await service.CaptureDocumentAsync(solution, target, true, CancellationToken.None);
+            Assert.Equal("public class Original {}", (await reverted.Document!.GetTextAsync()).ToString());
+            var stableGeneration = service.Generation;
+            await service.CaptureDocumentAsync(solution, target, true, CancellationToken.None);
+            Assert.Equal(stableGeneration, service.Generation);
             var beforeRelease = service.Generation;
             await service.ReleaseWorkspaceAsync();
             Assert.True(service.Generation > beforeRelease);
