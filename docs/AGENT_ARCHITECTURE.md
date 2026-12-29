@@ -17,3 +17,8 @@ The [README](../README.md) lists current services and commands. Check the actual
 - Roslyn requests must reject stale results after document/workspace switches.
 - Keymap configuration is authoritative; shortcut hints must stay synchronized.
 - Avoid Electron/Node or heavyweight extension infrastructure; keep the IDE lean.
+
+## Headless semantic core (#56)
+`core/LightSharp.Core.csproj` owns Roslyn workspace registration, completion, navigation, symbol search and Git services. The desktop references Core; Core has no Avalonia or Dock references. Existing service namespaces are retained. Semantic highlighting returns symbol categories; the desktop maps categories to theme colors. Existing Roslyn types remain available for desktop completion integration; transport-neutral contracts are additive and not yet a solution snapshot engine (#57).
+
+MSBuildWorkspace requires its BuildHost directories and an installed compatible SDK. The desktop single-file publish target is retained; preview packaging requires separate validation. Git operations require git on PATH; mutation methods are not an authorization boundary for future agent gateways.

@@ -76,7 +76,7 @@ public sealed class CSharpCompletionService : IDisposable
             : semanticModel.GetDiagnostics(cancellationToken: cancellationToken);
     }
 
-    public async Task<IReadOnlyList<(int Start, int Length, string Color)>> GetSemanticHighlightsAsync(
+    public async Task<IReadOnlyList<(int Start, int Length, string Kind)>> GetSemanticHighlightsAsync(
         string projectPath,
         string filePath,
         string source,
@@ -94,10 +94,10 @@ public sealed class CSharpCompletionService : IDisposable
         {
             var color = symbol switch
             {
-                INamespaceSymbol => EditorThemeConfiguration.Current.SemanticColor("Namespace"),
-                INamedTypeSymbol or ITypeParameterSymbol => EditorThemeConfiguration.Current.SemanticColor("Type"),
-                IMethodSymbol => EditorThemeConfiguration.Current.SemanticColor("Method"),
-                IPropertySymbol or IEventSymbol => EditorThemeConfiguration.Current.SemanticColor("Property"),
+                INamespaceSymbol => "Namespace",
+                INamedTypeSymbol or ITypeParameterSymbol => "Type",
+                IMethodSymbol => "Method",
+                IPropertySymbol or IEventSymbol => "Property",
                 _ => null
             };
             if (color is not null && span.Length > 0)

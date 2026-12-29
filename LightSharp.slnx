@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="core/LightSharp.Core.csproj" />
+  <Project Path="tests/LightSharp.Core.Tests/LightSharp.Core.Tests.csproj" />
   <Project Path="src/LightSharp.csproj" />
   <Project Path="tests/LightSharp.Tests/LightSharp.Tests.csproj" />
 </Solution>
