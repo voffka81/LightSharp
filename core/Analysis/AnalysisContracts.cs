@@ -1,5 +1,4 @@
 using LightSharp.Services;
-using Microsoft.CodeAnalysis.Text;
 
 namespace LightSharp.Core.Analysis;
 
@@ -48,7 +47,7 @@ public sealed class SymbolNavigation(LightSharp.Services.CSharpCompletionService
             CodeDefinitionLocation? result = null;
             if (snapshot.Document is { } document)
                 result = await CodeNavigationService.FindDefinitionAsync(
-                    document.WithText(SourceText.From(source)), offset, cancellationToken);
+                    await CSharpCompletionService.WithSourceAsync(document, source, cancellationToken), offset, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (snapshot.Identity.InvalidationVersion != service.InvalidationVersion ||
                 snapshot.Identity.Generation != service.Generation)
