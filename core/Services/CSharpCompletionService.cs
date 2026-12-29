@@ -368,13 +368,40 @@ public sealed class CSharpCompletionService : IDisposable
             .ThenBy(hit => hit.Line).ThenBy(hit => hit.Column).ToArray();
     }
 
+    private void ReleaseWorkspace()
+    {
+        StopWatching();
+        _diskSolution = null;
+        _overlaySolution = null;
+        _overlaid.Clear();
+        _projectPath = null;
+        _workspace?.Dispose();
+        _workspace = null;
+        _changes.Drain();
+    }
+
+    public async Task ReleaseWorkspaceAsync(CancellationToken cancellationToken = default)
+    {
+        await _workspaceLock.WaitAsync(cancellationToken);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ReleaseWorkspace();
+            Interlocked.Increment(ref _generation);
+            NotifyInvalidation();
+        }
+        finally { _workspaceLock.Release(); }
+    }
+
     public void Dispose()
     {
         _disposed = true;
+        CaptureBuffers = null;
+        AnalysisInvalidated = null;
         // A load may still own the gate. Release resources only after it finishes.
         if (_workspaceLock.Wait(0))
         {
-            try { StopWatching(); _workspace?.Dispose(); _workspace = null; }
+            try { ReleaseWorkspace(); }
             finally { _workspaceLock.Release(); }
         }
     }
@@ -437,9 +464,7 @@ public sealed class CSharpCompletionService : IDisposable
                 }
                 catch
                 {
-                    StopWatching();
-                    _workspace.Dispose();
-                    _workspace = null;
+                    ReleaseWorkspace();
                     throw;
                 }
             }
@@ -500,7 +525,7 @@ public sealed class CSharpCompletionService : IDisposable
         }
         finally
         {
-            if (_disposed) { StopWatching(); _workspace?.Dispose(); _workspace = null; }
+            if (_disposed) { ReleaseWorkspace(); }
             _workspaceLock.Release();
         }
     }

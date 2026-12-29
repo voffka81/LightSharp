@@ -22,3 +22,9 @@ dotnet test LightSharp.slnx --configuration Release --no-build
 - For file save/recovery work include changed/deleted files, conflicting external edits, cancelled dialogs and restart flows.
 - For keyboard/UI work include keymap overrides and a manual Avalonia check; build success does not imply functioning UI.
 - If a desktop runtime or OS is unavailable, mark that manual run NOT TESTED.
+
+## Major epic memory gate (Windows)
+- Compare the previous stable commit and candidate using the same machine, SDK, solution, build configuration and workload. Record process tree Working Set and Private Bytes, managed heap, allocations, and cold/warm analysis latency.
+- Measure idle startup, solution load, repeated edits/external changes, and solution close or switch. Record steady-state and peak values, and retained growth over repeated cycles. Include Roslyn/MSBuild child processes separately and in totals.
+- Record workload, repetitions, sampling method and raw results; investigate regressions before closure. No arbitrary absolute threshold without owner agreement. Missing measurements are NOT TESTED and block major epic closure unless the owner explicitly waives the gate.
+- Run measurements locally or on an explicitly approved runner; do not add automatic CI jobs or consume additional build minutes without approval.

@@ -8,6 +8,10 @@ LightSharp is a .NET 10 / Avalonia 12 desktop C# IDE using Roslyn. Start with [R
 - Keep key bindings configurable through the existing keymap service; don't hardcode new shortcuts in views.
 - Preserve dirty buffers and recovery backups; never silently overwrite external file edits.
 - Keep UI operations responsive, cancellable and asynchronous; don't add polling for workspace changes without explicit justification.
+## Memory and performance
+- Low memory usage is a primary product requirement. Share workspace services within a process, load lazily, reuse immutable Roslyn structures, and avoid unbounded caches, snapshot histories and unnecessary background analysis.
+- Release workspace resources on close/switch; do not retain Roslyn documents or compilations beyond their required lifetime.
+- For each major epic, record comparable before/after Windows memory and latency measurements per validation guide before closure. Do not claim a memory improvement without measurements.
 ## Agent workflow
 - Work only on the explicitly assigned GitHub Issue; discuss unclear requirements rather than inventing a new feature.
 - Do not initiate, delegate to, or spawn another coding agent without explicit owner approval.

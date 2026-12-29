@@ -54,6 +54,13 @@ public sealed class SolutionWorkspaceTests
                 false, CancellationToken.None);
             Assert.Equal(WorkspaceDocumentStatus.Missing, missing.Status);
             Assert.Null(missing.Document);
+            var beforeRelease = service.Generation;
+            await service.ReleaseWorkspaceAsync();
+            Assert.True(service.Generation > beforeRelease);
+            var reopened = await service.CaptureDocumentAsync(solution, target, false, CancellationToken.None);
+            Assert.Equal(WorkspaceDocumentStatus.Available, reopened.Status);
+            Assert.Equal("public class Original {}", (await reopened.Document!.GetTextAsync()).ToString());
+            Assert.True(reopened.Identity.Generation > beforeRelease);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
