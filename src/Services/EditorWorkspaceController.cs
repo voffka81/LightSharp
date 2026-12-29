@@ -29,6 +29,33 @@ public sealed class EditorWorkspaceController : IDisposable
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly DispatcherTimer _externalReloadTimer;
     private bool _disposed;
+    private bool _workspaceChanging;
+    private int _analysisNotificationQueued;
+
+    public void BeginWorkspaceChange()
+    {
+        _workspaceChanging = true;
+        InvalidateAnalysis();
+        _completionService.InvalidateSession();
+    }
+
+    public void EndWorkspaceChange()
+    {
+        _workspaceChanging = false;
+        ScheduleSyntaxDiagnostics();
+    }
+
+    private void OnCoreInvalidated()
+    {
+        if (Interlocked.Exchange(ref _analysisNotificationQueued, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _analysisNotificationQueued, 0);
+            if (_disposed) return;
+            InvalidateAnalysis();
+            if (!_workspaceChanging) ScheduleSyntaxDiagnostics();
+        });
+    }
     private bool _reloading;
     private bool _reloadPending;
 
@@ -138,6 +165,7 @@ public sealed class EditorWorkspaceController : IDisposable
         _owner = owner;
         _revealFile = revealFile;
 
+        _completionService.AnalysisInvalidated += OnCoreInvalidated;
         _completionService.CaptureBuffers = () => _documents
             .ToDictionary(document => document.FullPath, document => document.Text,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -549,6 +577,7 @@ public sealed class EditorWorkspaceController : IDisposable
         _syntaxDiagnosticsTimer.Stop();
         _quickInfoTimer.Stop();
         _completionWindow?.Hide();
+        _completionService.AnalysisInvalidated -= OnCoreInvalidated;
         _completionService.Dispose();
         SubscriptionDisposal.DisposeAll(_subscriptions);
     }
@@ -1146,6 +1175,7 @@ public sealed class EditorWorkspaceController : IDisposable
 
     private string? FindProjectForFile(string filePath)
     {
+        if (_workspaceChanging) return null;
         if (SelectedSolutionPath?.Invoke() is { } solution) return solution;
         var candidates = _projects
             .Select(project => new { Project = project, Directory = Path.GetDirectoryName(project.FullPath) })
