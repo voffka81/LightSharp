@@ -6,6 +6,7 @@ public sealed class WorkspaceChangeQueue
     private readonly object _gate = new();
     private readonly HashSet<string> _paths = new(OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    public const int MaxPendingPaths = 1024;
     private bool _reload;
     public bool Record(string path, bool structural = false)
     {
@@ -18,19 +19,31 @@ public sealed class WorkspaceChangeQueue
         {
             if (extension.Equals(".cs", StringComparison.OrdinalIgnoreCase))
             {
-                _paths.Add(Path.GetFullPath(path));
-                _reload |= structural;
+                if (structural || _reload)
+                {
+                    _reload = true;
+                    _paths.Clear();
+                }
+                else
+                {
+                    _paths.Add(Path.GetFullPath(path));
+                    if (_paths.Count > MaxPendingPaths)
+                    {
+                        _reload = true;
+                        _paths.Clear();
+                    }
+                }
                 return true;
             }
             else if (new[] { ".csproj", ".props", ".targets", ".sln", ".slnx" }
                 .Contains(extension, StringComparer.OrdinalIgnoreCase) ||
                 Path.GetFileName(path).Equals("global.json", StringComparison.OrdinalIgnoreCase))
-            { _reload = true; return true; }
-            else if (structural && string.IsNullOrEmpty(extension)) { _reload = true; return true; }
+            { _reload = true; _paths.Clear(); return true; }
+            else if (structural && string.IsNullOrEmpty(extension)) { _reload = true; _paths.Clear(); return true; }
             return false;
         }
     }
-    public void Invalidate() { lock (_gate) _reload = true; }
+    public void Invalidate() { lock (_gate) { _reload = true; _paths.Clear(); } }
     public (bool Reload, string[] Paths) Drain()
     {
         lock (_gate)
