@@ -23,4 +23,4 @@ dotnet restore LightSharp.slnx
 dotnet build LightSharp.slnx --configuration Release --no-restore
 dotnet test LightSharp.slnx --configuration Release --no-build
 ```
-- Existing CI builds and tests on Windows, Linux and macOS. UI runtime testing must be reported separately from builds.
+- Automatic CI builds and tests on Windows only; Linux and macOS are NOT TESTED unless explicitly requested by the owner. UI runtime testing must be reported separately from builds.
