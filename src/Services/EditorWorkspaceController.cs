@@ -50,6 +50,9 @@ public sealed class EditorWorkspaceController : IDisposable
         _owner = owner;
         _revealFile = revealFile;
 
+        _completionService.CaptureBuffers = () => _documents
+            .ToDictionary(document => document.FullPath, document => document.Text,
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         _view.SetDocuments(_documents);
         _subscriptions.Add(messageBus.Observe<EditorTextChanged>().Subscribe(_ => Editor_TextChanged()));
         _subscriptions.Add(messageBus.Observe<EditorKeyPressed>().Subscribe(message => Editor_KeyDown(message.Args)));
@@ -70,6 +73,8 @@ public sealed class EditorWorkspaceController : IDisposable
         _quickInfoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
         _quickInfoTimer.Tick += async (_, _) => await ShowQuickInfoAsync();
     }
+
+    public Func<string?>? SelectedSolutionPath { get; set; }
 
     public EditorDocument? ActiveDocument => _activeDocument;
     public ObservableCollection<EditorDocument> Documents => _documents;
@@ -1037,6 +1042,7 @@ public sealed class EditorWorkspaceController : IDisposable
 
     private string? FindProjectForFile(string filePath)
     {
+        if (SelectedSolutionPath?.Invoke() is { } solution) return solution;
         var candidates = _projects
             .Select(project => new { Project = project, Directory = Path.GetDirectoryName(project.FullPath) })
             .Where(item => item.Directory is not null && IsPathInside(item.Directory, filePath))
