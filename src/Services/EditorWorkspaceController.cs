@@ -1017,7 +1017,8 @@ public sealed class EditorWorkspaceController : IDisposable
             if (request.IsCancellationRequested || !ReferenceEquals(_activeDocument, document) ||
                 !string.Equals(_view.Text, source, StringComparison.Ordinal)) return;
 
-            _view.SetSemanticHighlights(semanticHighlights);
+            _view.SetSemanticHighlights(semanticHighlights.Select(span =>
+                (span.Start, span.Length, EditorThemeConfiguration.Current.SemanticColor(span.Kind))));
             _lastSemanticDiagnosticsFailure = null;
             DisplayDiagnostics(diagnostics.Count > 0 ? diagnostics : parseDiagnostics);
         }
