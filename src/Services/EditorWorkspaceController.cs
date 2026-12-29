@@ -13,6 +13,7 @@ namespace LightSharp.Services;
 public sealed class EditorWorkspaceController : IDisposable
 {
     private readonly EditorWorkspaceView _view;
+    private readonly DocumentSaveService _documentSaver = new();
     private readonly ObservableCollection<EditorDocument> _documents = [];
     private readonly ObservableCollection<FileNode> _projects;
     private readonly OutputPanelView _output;
@@ -95,35 +96,35 @@ public sealed class EditorWorkspaceController : IDisposable
 
     private async Task<bool> SaveDocumentWithConflictResolutionAsync(EditorDocument document)
     {
-        // Compare against the last known disk version before writing.
-        var diskText = await File.ReadAllTextAsync(document.FullPath);
-        if (!string.Equals(diskText, document.SavedText, StringComparison.Ordinal))
+        var result = await _documentSaver.SaveAsync(document, async () =>
         {
             var choice = await new ExternalChangeDialog(document.Name)
                 .ShowDialog<ExternalChangeChoice>(_owner);
-            if (choice == ExternalChangeChoice.Cancel) return false;
-            if (choice == ExternalChangeChoice.Reload)
+            return choice switch
             {
-                document.Text = diskText;
-                document.MarkSaved();
-                if (ReferenceEquals(_activeDocument, document)) SetActiveDocument(document);
-                _output.StatusMessage = $"Reloaded {document.Name} from disk";
-                return false;
-            }
-            // Overwrite is allowed only after the explicit choice above.
+                ExternalChangeChoice.Reload => DocumentSaveChoice.Reload,
+                ExternalChangeChoice.Overwrite => DocumentSaveChoice.Overwrite,
+                _ => DocumentSaveChoice.Cancel
+            };
+        });
+        if (result == DocumentSaveResult.Reloaded)
+        {
+            if (ReferenceEquals(_activeDocument, document)) SetActiveDocument(document);
+            _output.StatusMessage = $"Reloaded {document.Name} from disk";
         }
-        await AtomicDocumentWriter.WriteAsync(document.FullPath, document.Text);
-        document.MarkSaved();
-        return true;
+        else if (result == DocumentSaveResult.NotSaved)
+            _output.StatusMessage = $"Save cancelled or newer edits remain: {document.Name}";
+        return result == DocumentSaveResult.Saved;
     }
 
     public async Task SaveActiveDocumentAsync()
     {
-        if (_activeDocument is null) return;
+        var document = _activeDocument;
+        if (document is null) return;
         try
         {
-            if (await SaveDocumentWithConflictResolutionAsync(_activeDocument))
-                _output.StatusMessage = $"Saved {_activeDocument.Name}";
+            if (await SaveDocumentWithConflictResolutionAsync(document))
+                _output.StatusMessage = $"Saved {document.Name}";
         }
         catch (Exception ex) { _output.AppendOutput(ex.Message); }
     }
