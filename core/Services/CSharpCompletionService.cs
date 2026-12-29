@@ -388,14 +388,20 @@ public sealed class CSharpCompletionService : IDisposable
 
     private async Task<Document?> GetDocumentAsync(
         string projectPath, string filePath, CancellationToken cancellationToken)
+        => (await CaptureDocumentAsync(projectPath, filePath, true, cancellationToken)).Document;
+
+    public async Task<WorkspaceDocumentSnapshot> CaptureDocumentAsync(
+        string projectPath, string filePath, bool includeEditorBuffers,
+        CancellationToken cancellationToken, string? contextProjectPath = null)
     {
         var normalizedProjectPath = Path.GetFullPath(projectPath);
         var normalizedFilePath = Path.GetFullPath(filePath);
-        var buffers = CaptureBuffers?.Invoke();
+        var buffers = includeEditorBuffers ? CaptureBuffers?.Invoke() : null;
         await _workspaceLock.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            var invalidation = InvalidationVersion;
             var changes = _changes.Drain();
             if (changes.Reload || !PathComparer.Equals(_projectPath, normalizedProjectPath))
             {
@@ -466,6 +472,8 @@ public sealed class CSharpCompletionService : IDisposable
             }
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!includeEditorBuffers)
+                return CreateSnapshot(_diskSolution!, normalizedFilePath, contextProjectPath, false, invalidation);
             var next = _overlaySolution!;
             var disk = _diskSolution!;
             foreach (var project in disk.Projects)
@@ -488,11 +496,7 @@ public sealed class CSharpCompletionService : IDisposable
                 _overlaySolution = next;
                 Interlocked.Increment(ref _generation);
             }
-            var matches = next.Projects.SelectMany(project => project.Documents)
-                .Where(document => document.FilePath is { } path && PathComparer.Equals(Path.GetFullPath(path), normalizedFilePath))
-                .ToArray();
-            // Linked documents require explicit project context; do not silently choose one.
-            return matches.Length == 1 ? matches[0] : null;
+            return CreateSnapshot(next, normalizedFilePath, contextProjectPath, true, invalidation);
         }
         finally
         {
@@ -500,6 +504,26 @@ public sealed class CSharpCompletionService : IDisposable
             _workspaceLock.Release();
         }
     }
+
+    private WorkspaceDocumentSnapshot CreateSnapshot(Solution solution, string filePath,
+        string? contextProjectPath, bool overlay, long invalidation)
+    {
+        var matches = solution.Projects
+            .Where(project => contextProjectPath is null || (project.FilePath is { } p &&
+                PathComparer.Equals(Path.GetFullPath(p), Path.GetFullPath(contextProjectPath))))
+            .SelectMany(project => project.Documents)
+            .Where(document => document.FilePath is { } path &&
+                PathComparer.Equals(Path.GetFullPath(path), filePath)).ToArray();
+        var status = invalidation != InvalidationVersion ? WorkspaceDocumentStatus.Stale :
+            matches.Length == 0 ? WorkspaceDocumentStatus.Missing :
+            matches.Length > 1 ? WorkspaceDocumentStatus.Ambiguous : WorkspaceDocumentStatus.Available;
+        return new(new WorkspaceSnapshotIdentity(_sessionId, Generation, invalidation, overlay),
+            status, status == WorkspaceDocumentStatus.Available ? matches[0] : null,
+            matches.Select(d => new WorkspaceProjectContext(d.Project.Id.Id, d.Project.Name,
+                d.Project.FilePath)).ToArray());
+    }
+
+    private readonly Guid _sessionId = Guid.NewGuid();
 
     private static bool IsWithin(string directory, string path)
     {
