@@ -357,6 +357,7 @@ public sealed class EditorWorkspaceController : IDisposable
         _navigationCts?.Cancel();
         _navigationCts?.Dispose();
         var request = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _navigationCts = request;
         var source = _view.Text;
         var offset = _view.CaretOffset;
@@ -364,7 +365,7 @@ public sealed class EditorWorkspaceController : IDisposable
         {
             var target = await _completionService.FindDefinitionAsync(
                 projectPath, document.FullPath, source, offset, request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(_activeDocument, document) ||
+            if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion || !ReferenceEquals(_activeDocument, document) ||
                 !string.Equals(_view.Text, source, StringComparison.Ordinal)) return;
             if (target is null)
             {
@@ -378,7 +379,7 @@ public sealed class EditorWorkspaceController : IDisposable
             {
                 destination = new EditorDocument(target.FilePath,
                     await File.ReadAllTextAsync(target.FilePath, request.Token));
-                if (request.IsCancellationRequested) return;
+                if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion) return;
                 _documents.Add(destination);
             }
             SetActiveDocument(destination);
@@ -400,13 +401,14 @@ public sealed class EditorWorkspaceController : IDisposable
         if (project is null) { _output.StatusMessage = "Open a C# project to find references"; return; }
         _navigationCts?.Cancel();
         var request = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _navigationCts = request;
         var source = _view.Text;
         try
         {
             var results = await _completionService.FindReferencesAsync(
                 project, document.FullPath, source, _view.CaretOffset, request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(document, _activeDocument)
+            if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion || !ReferenceEquals(document, _activeDocument)
                 || _view.Text != source) return;
             if (results.Count == 0) { _output.StatusMessage = "No references found"; return; }
             await new NavigationPickerWindow<CodeReferenceLocation>("Find All References", results,
@@ -455,6 +457,7 @@ public sealed class EditorWorkspaceController : IDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         _navigationCts?.Cancel();
         var request = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _navigationCts = request;
         try
         {
@@ -468,7 +471,7 @@ public sealed class EditorWorkspaceController : IDisposable
             }
             var items = NavigationSymbolSearch.Find(documents, "", limit: 10000,
                 cancellationToken: request.Token);
-            if (request.IsCancellationRequested) return;
+            if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion) return;
             await new NavigationPickerWindow<NavigationSymbolSearch.Match>("Go to Symbol", items,
                 item => $"{item.Kind} {item.Name} — {Path.GetFileName(item.FilePath)}:{item.Line}",
                 (item, term) => item.Name.Contains(term, StringComparison.OrdinalIgnoreCase),
@@ -732,12 +735,13 @@ public sealed class EditorWorkspaceController : IDisposable
 
         _quickInfoCts?.Cancel();
         var request = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _quickInfoCts = request;
         var source = _view.Text;
         try
         {
             var info = await _completionService.GetQuickInfoAsync(projectPath, document.FullPath, source, offset, request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(_activeDocument, document) ||
+            if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion || !ReferenceEquals(_activeDocument, document) ||
                 !string.Equals(_view.Text, source, StringComparison.Ordinal) || _hoverOffset != offset)
                 return;
             _view.SetQuickInfo(info);
@@ -829,6 +833,7 @@ public sealed class EditorWorkspaceController : IDisposable
         _completionRequestCts?.Cancel();
         _completionRequestCts?.Dispose();
         var requestCts = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _completionRequestCts = requestCts;
 
         var activeDocument = _activeDocument;
@@ -872,13 +877,13 @@ public sealed class EditorWorkspaceController : IDisposable
             _output.AppendOutput($"C# completion unavailable: {ex.Message}");
         }
 
-        if (requestCts.IsCancellationRequested) return;
+        if (requestCts.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion) return;
         Dispatcher.UIThread.Post(() =>
         {
             try
             {
             if (!ReferenceEquals(_activeDocument, activeDocument) || _view.Text != source ||
-                requestCts.IsCancellationRequested || _completionWindow is not null)
+                requestCts.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion || _completionWindow is not null)
                 return;
 
             var prefix = source[startOffset..caretOffset];
@@ -1132,6 +1137,7 @@ public sealed class EditorWorkspaceController : IDisposable
         _semanticDiagnosticsCts?.Cancel();
         _semanticDiagnosticsCts?.Dispose();
         var request = new CancellationTokenSource();
+        var invalidationVersion = _completionService.InvalidationVersion;
         _semanticDiagnosticsCts = request;
 
         var projectPath = FindProjectForFile(document.FullPath);
@@ -1152,7 +1158,7 @@ public sealed class EditorWorkspaceController : IDisposable
                 document.FullPath,
                 source,
                 request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(_activeDocument, document) ||
+            if (request.IsCancellationRequested || invalidationVersion != _completionService.InvalidationVersion || !ReferenceEquals(_activeDocument, document) ||
                 !string.Equals(_view.Text, source, StringComparison.Ordinal)) return;
 
             _view.SetSemanticHighlights(semanticHighlights.Select(span =>
