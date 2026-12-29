@@ -18,6 +18,31 @@ public sealed class CSharpCompletionService : IDisposable
 
     private readonly SemaphoreSlim _workspaceLock = new(1, 1);
     private MSBuildWorkspace? _workspace;
+    private readonly WorkspaceChangeQueue _changes = new();
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private void StopWatching()
+    {
+        foreach (var watcher in _watchers) watcher.Dispose();
+        _watchers.Clear();
+    }
+
+    private void Watch(string directory)
+    {
+        if (_watchers.Any(w => PathComparer.Equals(w.Path, directory) || IsWithin(w.Path, directory))) return;
+        var watcher = new FileSystemWatcher(directory)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
+                NotifyFilters.LastWrite | NotifyFilters.Size
+        };
+        watcher.Changed += (_, e) => _changes.Record(e.FullPath);
+        watcher.Created += (_, e) => _changes.Record(e.FullPath, true);
+        watcher.Deleted += (_, e) => _changes.Record(e.FullPath, true);
+        watcher.Renamed += (_, e) => { _changes.Record(e.OldFullPath, true); _changes.Record(e.FullPath, true); };
+        watcher.Error += (_, _) => _changes.Invalidate();
+        _watchers.Add(watcher);
+        watcher.EnableRaisingEvents = true;
+    }
     private string? _projectPath;
     private Solution? _diskSolution;
     private Solution? _overlaySolution;
@@ -328,7 +353,7 @@ public sealed class CSharpCompletionService : IDisposable
         // A load may still own the gate. Release resources only after it finishes.
         if (_workspaceLock.Wait(0))
         {
-            try { _workspace?.Dispose(); _workspace = null; }
+            try { StopWatching(); _workspace?.Dispose(); _workspace = null; }
             finally { _workspaceLock.Release(); }
         }
     }
@@ -350,8 +375,10 @@ public sealed class CSharpCompletionService : IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!PathComparer.Equals(_projectPath, normalizedProjectPath))
+            var changes = _changes.Drain();
+            if (changes.Reload || !PathComparer.Equals(_projectPath, normalizedProjectPath))
             {
+                StopWatching();
                 _workspace?.Dispose();
                 _workspace = null;
                 _diskSolution = _overlaySolution = null;
@@ -362,11 +389,20 @@ public sealed class CSharpCompletionService : IDisposable
                     System.Diagnostics.Trace.WriteLine(diagnostic.Diagnostic.Message));
                 try
                 {
+                    Watch(Path.GetDirectoryName(normalizedProjectPath)!);
                     var extension = Path.GetExtension(normalizedProjectPath);
                     _diskSolution = extension.Equals(".sln", StringComparison.OrdinalIgnoreCase) ||
                         extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase)
                         ? await _workspace.OpenSolutionAsync(normalizedProjectPath, cancellationToken: CancellationToken.None)
                         : (await _workspace.OpenProjectAsync(normalizedProjectPath, cancellationToken: CancellationToken.None)).Solution;
+                    foreach (var project in _diskSolution.Projects)
+                    {
+                        if (project.FilePath is { } projectFile) Watch(Path.GetDirectoryName(projectFile)!);
+                        foreach (var document in project.Documents)
+                            if (document.FilePath is { } documentFile &&
+                                !_watchers.Any(w => IsWithin(w.Path, documentFile)))
+                                Watch(Path.GetDirectoryName(documentFile)!);
+                    }
                     _overlaySolution = _diskSolution;
                     _overlaid.Clear();
                     _projectPath = normalizedProjectPath;
@@ -374,8 +410,36 @@ public sealed class CSharpCompletionService : IDisposable
                 }
                 catch
                 {
+                    StopWatching();
                     _workspace.Dispose();
                     _workspace = null;
+                    throw;
+                }
+            }
+            else if (changes.Paths.Length > 0)
+            {
+                try
+                {
+                    var diskUpdate = _diskSolution!;
+                    var overlayUpdate = _overlaySolution!;
+                    foreach (var path in changes.Paths)
+                    {
+                        var ids = diskUpdate.GetDocumentIdsWithFilePath(path);
+                        if (ids.Length == 0) continue;
+                        var text = SourceText.From(await File.ReadAllTextAsync(path, cancellationToken));
+                        foreach (var id in ids)
+                        {
+                            diskUpdate = diskUpdate.WithDocumentText(id, text);
+                            if (!_overlaid.Contains(id)) overlayUpdate = overlayUpdate.WithDocumentText(id, text);
+                        }
+                    }
+                    _diskSolution = diskUpdate;
+                    _overlaySolution = overlayUpdate;
+                    Interlocked.Increment(ref _generation);
+                }
+                catch
+                {
+                    _changes.Invalidate();
                     throw;
                 }
             }
@@ -411,9 +475,16 @@ public sealed class CSharpCompletionService : IDisposable
         }
         finally
         {
-            if (_disposed) { _workspace?.Dispose(); _workspace = null; }
+            if (_disposed) { StopWatching(); _workspace?.Dispose(); _workspace = null; }
             _workspaceLock.Release();
         }
+    }
+
+    private static bool IsWithin(string directory, string path)
+    {
+        var relative = Path.GetRelativePath(directory, path);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     private static void RegisterMsBuild()
