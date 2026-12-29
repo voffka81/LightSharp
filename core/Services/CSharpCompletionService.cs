@@ -20,6 +20,27 @@ public sealed class CSharpCompletionService : IDisposable
     private MSBuildWorkspace? _workspace;
     private readonly WorkspaceChangeQueue _changes = new();
     private readonly List<FileSystemWatcher> _watchers = [];
+    public event Action? AnalysisInvalidated;
+    private long _invalidationVersion;
+    public long InvalidationVersion => Interlocked.Read(ref _invalidationVersion);
+
+    private void NotifyInvalidation()
+    {
+        Interlocked.Increment(ref _invalidationVersion);
+        AnalysisInvalidated?.Invoke();
+    }
+
+    public void InvalidateSession()
+    {
+        _changes.Invalidate();
+        NotifyInvalidation();
+    }
+
+    private void RecordChange(string path, bool structural = false)
+    {
+        if (_changes.Record(path, structural)) NotifyInvalidation();
+    }
+
     private void StopWatching()
     {
         foreach (var watcher in _watchers) watcher.Dispose();
@@ -35,11 +56,11 @@ public sealed class CSharpCompletionService : IDisposable
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
                 NotifyFilters.LastWrite | NotifyFilters.Size
         };
-        watcher.Changed += (_, e) => _changes.Record(e.FullPath);
-        watcher.Created += (_, e) => _changes.Record(e.FullPath, true);
-        watcher.Deleted += (_, e) => _changes.Record(e.FullPath, true);
-        watcher.Renamed += (_, e) => { _changes.Record(e.OldFullPath, true); _changes.Record(e.FullPath, true); };
-        watcher.Error += (_, _) => _changes.Invalidate();
+        watcher.Changed += (_, e) => RecordChange(e.FullPath);
+        watcher.Created += (_, e) => RecordChange(e.FullPath, true);
+        watcher.Deleted += (_, e) => RecordChange(e.FullPath, true);
+        watcher.Renamed += (_, e) => { RecordChange(e.OldFullPath, true); RecordChange(e.FullPath, true); };
+        watcher.Error += (_, _) => InvalidateSession();
         _watchers.Add(watcher);
         watcher.EnableRaisingEvents = true;
     }

@@ -41,8 +41,15 @@ public sealed class WorkspaceController
     public string? WorkspacePath { get; private set; }
     public string? SolutionPath { get; private set; }
 
+    public event Action? WorkspaceChanging;
+    public event Action? WorkspaceChanged;
+
     public async Task LoadAsync(string path, string? selectedSolutionPath = null)
     {
+        WorkspaceChanging?.Invoke();
+        try
+        {
+        SolutionPath = null;
         WorkspacePath = path;
         _toolbar.SetWorkspaceName(selectedSolutionPath is null ? Path.GetFileName(path) : Path.GetFileName(selectedSolutionPath));
         _properties.SetWorkspacePath(path);
@@ -80,6 +87,8 @@ public sealed class WorkspaceController
             _solutionExplorer.SelectAndReveal(activePath);
         _output.StatusMessage = "Ready";
         await _git.SetWorkspaceAsync(WorkspacePath);
+        }
+        finally { WorkspaceChanged?.Invoke(); }
     }
 
     private void AddProjects(FileNode node)
