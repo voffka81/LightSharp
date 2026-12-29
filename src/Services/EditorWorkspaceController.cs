@@ -25,6 +25,94 @@ public sealed class EditorWorkspaceController : IDisposable
     private readonly DispatcherTimer _syntaxDiagnosticsTimer;
     private readonly DispatcherTimer _quickInfoTimer;
     private EditorDocument? _activeDocument;
+    private readonly Dictionary<string, FileSystemWatcher> _bufferWatchers = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly DispatcherTimer _externalReloadTimer;
+    private bool _disposed;
+    private bool _reloading;
+    private bool _reloadPending;
+
+    private void ReconcileBufferWatchers()
+    {
+        if (_disposed) return;
+        var directories = _documents.Select(d => Path.GetDirectoryName(d.FullPath)!)
+            .Distinct(_bufferWatchers.Comparer).ToArray();
+        foreach (var directory in _bufferWatchers.Keys.Except(directories, _bufferWatchers.Comparer).ToArray())
+        {
+            _bufferWatchers[directory].Dispose();
+            _bufferWatchers.Remove(directory);
+        }
+        foreach (var directory in directories)
+        {
+            if (_bufferWatchers.ContainsKey(directory) || !Directory.Exists(directory)) continue;
+            try
+            {
+                var watcher = new FileSystemWatcher(directory)
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
+                };
+                watcher.Changed += (_, _) => QueueExternalReload();
+                watcher.Created += (_, _) => QueueExternalReload();
+                watcher.Deleted += (_, _) => QueueExternalReload();
+                watcher.Renamed += (_, _) => QueueExternalReload();
+                watcher.Error += (_, _) => QueueExternalReload();
+                _bufferWatchers.Add(directory, watcher);
+                watcher.EnableRaisingEvents = true;
+            }
+            catch (IOException ex) { _output.AppendOutput(ex.Message); }
+            catch (UnauthorizedAccessException ex) { _output.AppendOutput(ex.Message); }
+        }
+    }
+
+    private void QueueExternalReload() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_disposed) return;
+        InvalidateAnalysis();
+        _reloadPending = true;
+        _externalReloadTimer.Stop();
+        _externalReloadTimer.Start();
+    });
+
+    private void InvalidateAnalysis()
+    {
+        _completionRequestCts?.Cancel();
+        _semanticDiagnosticsCts?.Cancel();
+        _navigationCts?.Cancel();
+        ClearQuickInfo();
+        _completionWindow?.Hide();
+        _completionWindow = null;
+    }
+
+    private async Task ReloadCleanBuffersAsync()
+    {
+        if (_disposed || _reloading) return;
+        _reloading = true;
+        _reloadPending = false;
+        try
+        {
+            foreach (var document in _documents.ToArray())
+            {
+                if (document.IsDirty) continue;
+                var version = document.Version;
+                try
+                {
+                    var disk = await File.ReadAllTextAsync(document.FullPath);
+                    if (_disposed || !_documents.Contains(document)) continue;
+                    if (ExternalBufferReload.TryApply(document, version, disk) &&
+                        ReferenceEquals(_activeDocument, document))
+                        _view.SetActiveDocument(document);
+                }
+                catch (IOException) { /* Missing or busy file: retain the buffer. */ }
+                catch (UnauthorizedAccessException) { /* Retain the buffer. */ }
+            }
+            if (!_disposed) ScheduleSyntaxDiagnostics();
+        }
+        finally
+        {
+            _reloading = false;
+            if (!_disposed && _reloadPending) _externalReloadTimer.Start();
+        }
+    }
     private CancellationTokenSource? _completionRequestCts;
     private CancellationTokenSource? _semanticDiagnosticsCts;
     private CancellationTokenSource? _quickInfoCts;
@@ -53,6 +141,13 @@ public sealed class EditorWorkspaceController : IDisposable
         _completionService.CaptureBuffers = () => _documents
             .ToDictionary(document => document.FullPath, document => document.Text,
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _externalReloadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _externalReloadTimer.Tick += async (_, _) =>
+        {
+            _externalReloadTimer.Stop();
+            await ReloadCleanBuffersAsync();
+        };
+        _documents.CollectionChanged += (_, _) => ReconcileBufferWatchers();
         _view.SetDocuments(_documents);
         _subscriptions.Add(messageBus.Observe<EditorTextChanged>().Subscribe(_ => Editor_TextChanged()));
         _subscriptions.Add(messageBus.Observe<EditorKeyPressed>().Subscribe(message => Editor_KeyDown(message.Args)));
@@ -187,7 +282,12 @@ public sealed class EditorWorkspaceController : IDisposable
 
     private void Editor_TextChanged()
     {
-        if (_activeDocument is not null) _activeDocument.Text = _view.Text;
+        if (_activeDocument is not null && _activeDocument.Text != _view.Text)
+        {
+            _semanticDiagnosticsCts?.Cancel();
+            _navigationCts?.Cancel();
+            _activeDocument.Text = _view.Text;
+        }
         _syntaxDiagnosticsTimer.Stop();
         _syntaxDiagnosticsTimer.Start();
     }
@@ -434,6 +534,10 @@ public sealed class EditorWorkspaceController : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
+        _externalReloadTimer.Stop();
+        foreach (var watcher in _bufferWatchers.Values) watcher.Dispose();
+        _bufferWatchers.Clear();
         _completionRequestCts?.Cancel();
         _completionRequestCts?.Dispose();
         _semanticDiagnosticsCts?.Cancel();
