@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$projectFile = Join-Path $repoRoot "src\LightSharp\LightSharp.csproj"
+$projectFile = Join-Path $repoRoot "src\LightSharp.csproj"
 $releaseDirectory = Join-Path $repoRoot "artifacts\release"
 $stagingDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "LightSharp-publish-$([guid]::NewGuid().ToString('N'))"
 
