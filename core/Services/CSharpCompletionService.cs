@@ -424,11 +424,15 @@ public sealed class CSharpCompletionService : IDisposable
         var normalizedProjectPath = Path.GetFullPath(projectPath);
         var normalizedFilePath = Path.GetFullPath(filePath);
         var buffers = includeEditorBuffers ? CaptureBuffers?.Invoke() : null;
+        var requestedInvalidation = InvalidationVersion;
         await _workspaceLock.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var invalidation = InvalidationVersion;
+            if (requestedInvalidation != invalidation)
+                return new(new WorkspaceSnapshotIdentity(_sessionId, Generation, requestedInvalidation, includeEditorBuffers),
+                    WorkspaceDocumentStatus.Stale, null, []);
             var changes = _changes.Drain();
             if (changes.Reload || !PathComparer.Equals(_projectPath, normalizedProjectPath))
             {
