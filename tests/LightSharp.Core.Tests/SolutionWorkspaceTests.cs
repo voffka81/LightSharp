@@ -41,6 +41,19 @@ public sealed class SolutionWorkspaceTests
                 source.IndexOf("Updated", StringComparison.Ordinal), CancellationToken.None);
             Assert.Equal(generation, service.Generation);
             Assert.Equal("public class Original {}", await File.ReadAllTextAsync(target));
+            var disk = await service.CaptureDocumentAsync(solution, target, false, CancellationToken.None);
+            var overlay = await service.CaptureDocumentAsync(solution, target, true, CancellationToken.None);
+            Assert.Equal(WorkspaceDocumentStatus.Available, disk.Status);
+            Assert.Equal(WorkspaceDocumentStatus.Available, overlay.Status);
+            Assert.Equal("public class Original {}", (await disk.Document!.GetTextAsync()).ToString());
+            Assert.Equal("public class Updated {}", (await overlay.Document!.GetTextAsync()).ToString());
+            Assert.False(disk.Identity.IncludesEditorBuffers);
+            Assert.True(overlay.Identity.IncludesEditorBuffers);
+            Assert.Equal(disk.Identity.SessionId, overlay.Identity.SessionId);
+            var missing = await service.CaptureDocumentAsync(solution, Path.Combine(root, "Missing.cs"),
+                false, CancellationToken.None);
+            Assert.Equal(WorkspaceDocumentStatus.Missing, missing.Status);
+            Assert.Null(missing.Document);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
