@@ -41,8 +41,13 @@ public sealed class WorkspaceController
     public string? WorkspacePath { get; private set; }
     public string? SolutionPath { get; private set; }
 
+    public event Action? WorkspaceChanging;
+    public event Action? WorkspaceChanged;
+
     public async Task LoadAsync(string path, string? selectedSolutionPath = null)
     {
+        WorkspaceChanging?.Invoke();
+        SolutionPath = null;
         WorkspacePath = path;
         _toolbar.SetWorkspaceName(selectedSolutionPath is null ? Path.GetFileName(path) : Path.GetFileName(selectedSolutionPath));
         _properties.SetWorkspacePath(path);
@@ -79,6 +84,7 @@ public sealed class WorkspaceController
         if (_activeDocumentPath() is { } activePath)
             _solutionExplorer.SelectAndReveal(activePath);
         _output.StatusMessage = "Ready";
+        WorkspaceChanged?.Invoke();
         await _git.SetWorkspaceAsync(WorkspacePath);
     }
 
