@@ -86,7 +86,7 @@ public sealed class CSharpCompletionService : IDisposable
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return [];
 
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var completionService = CompletionService.GetService(currentDocument);
         if (completionService is null) return [];
 
@@ -122,7 +122,7 @@ public sealed class CSharpCompletionService : IDisposable
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return [];
 
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var semanticModel = await currentDocument.GetSemanticModelAsync(cancellationToken);
         return semanticModel is null
             ? []
@@ -137,7 +137,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return [];
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var model = await currentDocument.GetSemanticModelAsync(cancellationToken);
         var root = await currentDocument.GetSyntaxRootAsync(cancellationToken);
         if (model is null || root is null) return [];
@@ -195,7 +195,7 @@ public sealed class CSharpCompletionService : IDisposable
         }
         else
         {
-            document = document.WithText(SourceText.From(source));
+            document = await WithSourceAsync(document, source, cancellationToken);
         }
 
         var formattedDocument = span is Microsoft.CodeAnalysis.Text.TextSpan selection
@@ -213,7 +213,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return null;
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var model = await currentDocument.GetSemanticModelAsync(cancellationToken);
         var root = await currentDocument.GetSyntaxRootAsync(cancellationToken);
         if (model is null || root is null || source.Length == 0) return null;
@@ -255,7 +255,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null || source.Length == 0) return null;
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var model = await currentDocument.GetSemanticModelAsync(cancellationToken);
         var root = await currentDocument.GetSyntaxRootAsync(cancellationToken);
         if (model is null || root is null) return null;
@@ -276,7 +276,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return [];
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var model = await currentDocument.GetSemanticModelAsync(cancellationToken);
         var root = await currentDocument.GetSyntaxRootAsync(cancellationToken) as CompilationUnitSyntax;
         if (model is null || root is null || source.Length == 0) return [];
@@ -310,7 +310,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return null;
-        var currentDocument = document.WithText(SourceText.From(source));
+        var currentDocument = await WithSourceAsync(document, source, cancellationToken);
         var root = await currentDocument.GetSyntaxRootAsync(cancellationToken) as CompilationUnitSyntax;
         if (root is null || root.Usings.Any(directive => directive.Name?.ToString() == namespaceName)) return null;
 
@@ -327,7 +327,7 @@ public sealed class CSharpCompletionService : IDisposable
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return null;
         return await CodeNavigationService.FindDefinitionAsync(
-            document.WithText(SourceText.From(source)), offset, cancellationToken);
+            await WithSourceAsync(document, source, cancellationToken), offset, cancellationToken);
     }
 
     public async Task<IReadOnlyList<CodeReferenceLocation>> FindReferencesAsync(
@@ -336,7 +336,7 @@ public sealed class CSharpCompletionService : IDisposable
     {
         var document = await GetDocumentAsync(projectPath, filePath, cancellationToken);
         if (document is null) return [];
-        var current = document.WithText(SourceText.From(source));
+        var current = await WithSourceAsync(document, source, cancellationToken);
         var root = await current.GetSyntaxRootAsync(cancellationToken);
         var model = await current.GetSemanticModelAsync(cancellationToken);
         if (root is null || model is null || root.FullSpan.IsEmpty) return [];
@@ -551,13 +551,12 @@ public sealed class CSharpCompletionService : IDisposable
     private WorkspaceDocumentSnapshot CreateSnapshot(Solution solution, string filePath,
         string? contextProjectPath, Guid? contextProjectId, bool overlay, long invalidation)
     {
-        var matches = solution.Projects
-            .Where(project => contextProjectId is null || project.Id.Id == contextProjectId)
-            .Where(project => contextProjectPath is null || (project.FilePath is { } p &&
+        var matches = solution.GetDocumentIdsWithFilePath(filePath)
+            .Select(id => solution.GetDocument(id)!)
+            .Where(document => contextProjectId is null || document.Project.Id.Id == contextProjectId)
+            .Where(document => contextProjectPath is null || (document.Project.FilePath is { } p &&
                 PathComparer.Equals(Path.GetFullPath(p), Path.GetFullPath(contextProjectPath))))
-            .SelectMany(project => project.Documents)
-            .Where(document => document.FilePath is { } path &&
-                PathComparer.Equals(Path.GetFullPath(path), filePath)).ToArray();
+            .ToArray();
         var diagnostics = _loadDiagnostics.ToArray();
         var status = invalidation != InvalidationVersion ? WorkspaceDocumentStatus.Stale :
             diagnostics.Any(d => d.Severity == "Failure") ? WorkspaceDocumentStatus.Partial :
@@ -576,6 +575,12 @@ public sealed class CSharpCompletionService : IDisposable
     {
         if (Interlocked.Increment(ref _loadDiagnosticCount) <= 64)
             _loadDiagnostics.Enqueue(new(severity, message.Length > 2048 ? message[..2048] : message));
+    }
+
+    internal static async Task<Document> WithSourceAsync(Document document, string source, CancellationToken cancellationToken)
+    {
+        var text = await document.GetTextAsync(cancellationToken);
+        return TextMatches(text, source) ? document : document.WithText(SourceText.From(source));
     }
 
     private static bool TextMatches(SourceText text, string buffer)
