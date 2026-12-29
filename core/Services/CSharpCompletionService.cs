@@ -374,6 +374,8 @@ public sealed class CSharpCompletionService : IDisposable
         _diskSolution = null;
         _overlaySolution = null;
         _overlaid.Clear();
+        _loadDiagnostics.Clear();
+        Interlocked.Exchange(ref _loadDiagnosticCount, 0);
         _projectPath = null;
         _workspace?.Dispose();
         _workspace = null;
@@ -436,17 +438,13 @@ public sealed class CSharpCompletionService : IDisposable
             var changes = _changes.Drain();
             if (changes.Reload || !PathComparer.Equals(_projectPath, normalizedProjectPath))
             {
-                StopWatching();
-                _workspace?.Dispose();
-                _workspace = null;
-                _diskSolution = _overlaySolution = null;
-                _projectPath = null;
-                RegisterMsBuild();
-                _workspace = MSBuildWorkspace.Create();
-                _workspace.RegisterWorkspaceFailedHandler(diagnostic =>
-                    System.Diagnostics.Trace.WriteLine(diagnostic.Diagnostic.Message));
+                ReleaseWorkspace();
                 try
                 {
+                    RegisterMsBuild();
+                    _workspace = MSBuildWorkspace.Create();
+                    _workspace.RegisterWorkspaceFailedHandler(diagnostic =>
+                        RecordLoadDiagnostic(diagnostic.Diagnostic.Kind.ToString(), diagnostic.Diagnostic.Message));
                     Watch(Path.GetDirectoryName(normalizedProjectPath)!);
                     var extension = Path.GetExtension(normalizedProjectPath);
                     _diskSolution = extension.Equals(".sln", StringComparison.OrdinalIgnoreCase) ||
@@ -466,10 +464,13 @@ public sealed class CSharpCompletionService : IDisposable
                     _projectPath = normalizedProjectPath;
                     Interlocked.Increment(ref _generation);
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    RecordLoadDiagnostic("Failure", ex.Message);
+                    var diagnostics = _loadDiagnostics.ToArray();
                     ReleaseWorkspace();
-                    throw;
+                    return new(new WorkspaceSnapshotIdentity(_sessionId, Generation, invalidation, includeEditorBuffers),
+                        WorkspaceDocumentStatus.Failed, null, []) { LoadDiagnostics = diagnostics };
                 }
             }
             else if (changes.Paths.Length > 0)
@@ -544,13 +545,24 @@ public sealed class CSharpCompletionService : IDisposable
             .SelectMany(project => project.Documents)
             .Where(document => document.FilePath is { } path &&
                 PathComparer.Equals(Path.GetFullPath(path), filePath)).ToArray();
+        var diagnostics = _loadDiagnostics.ToArray();
         var status = invalidation != InvalidationVersion ? WorkspaceDocumentStatus.Stale :
+            diagnostics.Length > 0 ? WorkspaceDocumentStatus.Partial :
             matches.Length == 0 ? WorkspaceDocumentStatus.Missing :
             matches.Length > 1 ? WorkspaceDocumentStatus.Ambiguous : WorkspaceDocumentStatus.Available;
         return new(new WorkspaceSnapshotIdentity(_sessionId, Generation, invalidation, overlay),
-            status, status == WorkspaceDocumentStatus.Available ? matches[0] : null,
+            status, (status == WorkspaceDocumentStatus.Available || status == WorkspaceDocumentStatus.Partial) && matches.Length == 1 ? matches[0] : null,
             matches.Select(d => new WorkspaceProjectContext(d.Project.Id.Id, d.Project.Name,
-                d.Project.FilePath)).ToArray());
+                d.Project.FilePath)).ToArray()) { LoadDiagnostics = diagnostics };
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<WorkspaceLoadDiagnostic> _loadDiagnostics = new();
+    private int _loadDiagnosticCount;
+
+    private void RecordLoadDiagnostic(string severity, string message)
+    {
+        if (Interlocked.Increment(ref _loadDiagnosticCount) <= 64)
+            _loadDiagnostics.Enqueue(new(severity, message.Length > 2048 ? message[..2048] : message));
     }
 
     private readonly Guid _sessionId = Guid.NewGuid();
