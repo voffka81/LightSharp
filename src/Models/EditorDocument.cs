@@ -9,6 +9,7 @@ public sealed class EditorDocument : INotifyPropertyChanged
     private string _savedText;
     private bool _isDirty;
     private bool _isActive;
+    public long Version { get; private set; }
 
     public EditorDocument(string fullPath, string text)
     {
@@ -30,6 +31,7 @@ public sealed class EditorDocument : INotifyPropertyChanged
         {
             if (_text == value) return;
             _text = value;
+            Version++;
             OnPropertyChanged();
             IsDirty = true;
         }
@@ -62,8 +64,13 @@ public sealed class EditorDocument : INotifyPropertyChanged
 
     public void MarkSaved()
     {
-        _savedText = _text;
-        IsDirty = false;
+        MarkSaved(_text, Version);
+    }
+
+    public void MarkSaved(string persistedText, long persistedVersion)
+    {
+        _savedText = persistedText;
+        IsDirty = Version != persistedVersion || _text != persistedText;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
