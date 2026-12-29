@@ -547,7 +547,7 @@ public sealed class CSharpCompletionService : IDisposable
                 PathComparer.Equals(Path.GetFullPath(path), filePath)).ToArray();
         var diagnostics = _loadDiagnostics.ToArray();
         var status = invalidation != InvalidationVersion ? WorkspaceDocumentStatus.Stale :
-            diagnostics.Length > 0 ? WorkspaceDocumentStatus.Partial :
+            diagnostics.Any(d => d.Severity == "Failure") ? WorkspaceDocumentStatus.Partial :
             matches.Length == 0 ? WorkspaceDocumentStatus.Missing :
             matches.Length > 1 ? WorkspaceDocumentStatus.Ambiguous : WorkspaceDocumentStatus.Available;
         return new(new WorkspaceSnapshotIdentity(_sessionId, Generation, invalidation, overlay),
