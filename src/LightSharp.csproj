@@ -8,6 +8,7 @@
     <ApplicationIcon>Assets\LightSharp.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../core/LightSharp.Core.csproj" />
     <EmbeddedResource Include="Styles\EditorHighlighting.json" />
     <EmbeddedResource Include="Keymaps\default-keymap.json" />
     <AvaloniaResource Include="Assets\LightSharp.png" />
@@ -16,11 +17,6 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
-    <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Build.Framework" Version="17.11.48" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.9.0" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.9.0" />
     <PackageReference Include="Dock.Avalonia" Version="12.1.0.12" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.1.0.12" />
     <PackageReference Include="Dock.Model.Avalonia" Version="12.1.0.12" />
