@@ -419,7 +419,7 @@ public sealed class CSharpCompletionService : IDisposable
 
     public async Task<WorkspaceDocumentSnapshot> CaptureDocumentAsync(
         string projectPath, string filePath, bool includeEditorBuffers,
-        CancellationToken cancellationToken, string? contextProjectPath = null)
+        CancellationToken cancellationToken, string? contextProjectPath = null, Guid? contextProjectId = null)
     {
         var normalizedProjectPath = Path.GetFullPath(projectPath);
         var normalizedFilePath = Path.GetFullPath(filePath);
@@ -502,7 +502,7 @@ public sealed class CSharpCompletionService : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!includeEditorBuffers)
-                return CreateSnapshot(_diskSolution!, normalizedFilePath, contextProjectPath, false, invalidation);
+                return CreateSnapshot(_diskSolution!, normalizedFilePath, contextProjectPath, contextProjectId, false, invalidation);
             var next = _overlaySolution!;
             var disk = _diskSolution!;
             foreach (var project in disk.Projects)
@@ -525,7 +525,7 @@ public sealed class CSharpCompletionService : IDisposable
                 _overlaySolution = next;
                 Interlocked.Increment(ref _generation);
             }
-            return CreateSnapshot(next, normalizedFilePath, contextProjectPath, true, invalidation);
+            return CreateSnapshot(next, normalizedFilePath, contextProjectPath, contextProjectId, true, invalidation);
         }
         finally
         {
@@ -535,9 +535,10 @@ public sealed class CSharpCompletionService : IDisposable
     }
 
     private WorkspaceDocumentSnapshot CreateSnapshot(Solution solution, string filePath,
-        string? contextProjectPath, bool overlay, long invalidation)
+        string? contextProjectPath, Guid? contextProjectId, bool overlay, long invalidation)
     {
         var matches = solution.Projects
+            .Where(project => contextProjectId is null || project.Id.Id == contextProjectId)
             .Where(project => contextProjectPath is null || (project.FilePath is { } p &&
                 PathComparer.Equals(Path.GetFullPath(p), Path.GetFullPath(contextProjectPath))))
             .SelectMany(project => project.Documents)
