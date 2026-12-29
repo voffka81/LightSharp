@@ -40,4 +40,16 @@ public sealed class WorkspaceChangeQueueTests
         queue.Invalidate();
         Assert.True(queue.Drain().Reload);
     }
+    [Fact]
+    public void LargeBurstFallsBackToBoundedReload()
+    {
+        var queue = new WorkspaceChangeQueue();
+        for (var i = 0; i <= WorkspaceChangeQueue.MaxPendingPaths + 10; i++)
+            queue.Record(Path.Combine(Path.GetTempPath(), $"File{i}.cs"));
+        var batch = queue.Drain();
+        Assert.True(batch.Reload);
+        Assert.Empty(batch.Paths);
+        queue.Record(Path.Combine(Path.GetTempPath(), "After.cs"));
+        Assert.Single(queue.Drain().Paths);
+    }
 }
